@@ -1,0 +1,82 @@
+services:
+  # 1. RADIUS Server
+  freeradius:
+    container_name: nac_freeradius
+    image: freeradius/freeradius-server:latest-3.2 # Image required in the assignment
+    env_file:
+      - .env
+    environment:
+      - RADIUS_SECRET=${RADIUS_SECRET} 
+    ports:
+      - "1812:1812/udp" # Authentication port
+      - "1813:1813/udp" # Accounting port
+    volumes:
+      - ./freeradius:/etc/raddb 
+    networks:
+      - nac_network
+    depends_on:
+      postgres:
+        condition: service_healthy # RADIUS won't start until the database is ready
+
+  # 2. PostgreSQL Database
+  postgres:
+    container_name: nac_postgres
+    image: postgres:18-alpine # Image required in the assignment
+    env_file:
+      - .env
+    environment:
+      - POSTGRES_USER=${DB_USER}
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_DB=${DB_NAME}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data # For data persistence
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql # File to create tables
+    networks:
+      - nac_network
+    healthcheck: # Health check required in the assignment
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 3. Redis (Cache and Rate-Limiting)
+  redis:
+    container_name: nac_redis
+    image: redis:8-alpine # Image required in the assignment
+    ports:
+      - "6379:6379"
+    networks:
+      - nac_network
+    healthcheck: # Health check for Redis
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 4. FastAPI (Policy Engine)
+  api:
+    container_name: nac_api
+    build: ./api # Using build instead of image because we will compile our own Python code
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./api:/app # To reflect code updates instantly in the container
+    networks:
+      - nac_network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+# Bottom Section: Network and Volume Definitions
+networks:
+  nac_network: # Private network connecting all services
+    driver: bridge
+
+volumes:
+  pgdata: # Area for persistent storage of PostgreSQL data
