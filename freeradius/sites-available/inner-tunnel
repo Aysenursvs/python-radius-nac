@@ -274,7 +274,7 @@ authenticate {
 
 	#
 	#  Allow EAP authentication.
-	eap
+	#eap
 }
 
 ######################################################################
@@ -469,7 +469,7 @@ post-proxy {
 	#  hidden inside of the EAP packet, and the end server will
 	#  reject the EAP request.
 	#
-	eap
+	#eap
 }
 
 } # inner-tunnel server block
