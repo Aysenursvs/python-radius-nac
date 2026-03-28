@@ -5,10 +5,12 @@ import psycopg2
 import hashlib
 
 
-
 class AuthRequest(BaseModel):
     username: str
     password: str
+
+class AuthorizeRequest(BaseModel):
+    username: str
 
 app = FastAPI()
 
@@ -49,10 +51,31 @@ def authenticate_user(auth_request: AuthRequest, db=Depends(get_db)):
         return {"control:Auth-Type": "Accept"}
     else:
         return {"control:Auth-Type": "Reject"}
+    
 
 @app.post("/authorize")
-def authorize_user(authorize_request):
-    return {"status": "success", "message": "Authorize rotasi calisiyor"}
+def authorize_user(authorize_request: AuthorizeRequest, db=Depends(get_db)):
+    username= authorize_request.username
+
+    cursor = db.cursor()
+    cursor.execute("SELECT groupname FROM radusergroup WHERE username = %s ", (username,))
+    result = cursor.fetchone()
+
+    if result is None:
+        return {}
+
+    groupname = result[0]
+
+    if groupname is None:
+        return {}
+    else:
+        cursor.execute("SELECT attribute, value FROM radgroupreply WHERE groupname = %s", (groupname,))
+        group_attributes_results_list = cursor.fetchall()
+
+    results_dict = dict(group_attributes_results_list)
+
+    return results_dict
+
 
 @app.post("/accounting")
 def accounting_user(accounting_request):
