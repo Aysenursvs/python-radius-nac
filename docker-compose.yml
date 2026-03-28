@@ -14,9 +14,16 @@ services:
       - ./freeradius:/etc/raddb 
     networks:
       - nac_network
+    restart: on-failure
     depends_on:
       postgres:
-        condition: service_healthy # RADIUS won't start until the database is ready
+        condition: service_healthy
+      api:
+        condition: service_started
+      
+      
+    
+    command: radiusd -X # Start FreeRADIUS in debug mode for better logging
 
   # 2. PostgreSQL Database
   postgres:
@@ -72,6 +79,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    
 
 # Bottom Section: Network and Volume Definitions
 networks:
