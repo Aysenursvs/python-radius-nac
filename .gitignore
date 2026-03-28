@@ -7,7 +7,7 @@ env/
 
 # Environment Variables (ÖDEV KRİTİK: Gizli şifreler buradadır)
 .env
-.env.*
+
 
 # Docker
 # Eğer veritabanı verilerini bilgisayarına mount edersen (volume), 
