@@ -193,7 +193,7 @@ rest {
 	#
 	#  The status code is held in %{reply:REST-HTTP-Status-Code}.
 	#
-	body = "json"
+	body = 'json'
 
 	authorize {
         uri = "${..connect_uri}/authorize"
