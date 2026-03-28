@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, Body
+from fastapi import FastAPI, Depends, Body, HTTPException
 from pydantic import BaseModel
 import os
 import psycopg2
@@ -24,7 +24,7 @@ class AccountingRequest(BaseModel):
 app = FastAPI()
 
 def get_db():
-    # 1. Bağlantıyı kur (os.getenv'leri doğrudan burada kullanabilirsin)
+    # 1. Establish connection 
     conn = psycopg2.connect(
         host="postgres",
         database=os.getenv("DB_NAME"),
@@ -33,10 +33,10 @@ def get_db():
     )
     
     try:
-        # 2. Bağlantıyı endpoint'e teslim et
+        # 2. Pass connection to endpoint
         yield conn
     finally:
-        # 3. İşlem bitince bağlantıyı GÜVENLİ bir şekilde kapat
+        # 3. Close connection SAFELY when done
         conn.close()
         
 def get_redis():
@@ -49,28 +49,38 @@ def get_redis():
 
 @app.get("/")
 def read_root():
-    return {"mesaj": "NAC System API is working!"}
+    return {"message": "NAC System API is working!"}
 
 @app.post("/auth")
 def authenticate_user(payload: dict = Body(...), db=Depends(get_db)):
-    # FreeRADIUS'un karmaşık JSON yapısından verileri cımbızla çekiyoruz
-    # payload.get("User-Name") deriz, yoksa boş döner. Sonra içindeki "value" listesinin 0. elemanını alırız.
     coming_username = payload.get("User-Name", {}).get("value", [""])[0]
     raw_password = payload.get("User-Password", {}).get("value", [""])[0]
 
     coming_password_hash = hashlib.sha256(raw_password.encode()).hexdigest()
 
+    print(f"\n--- NEW LOGIN ATTEMPT ---")
+    print(f"Incoming Username: {coming_username}")
+    print(f"Incoming Password: {raw_password}")
+
     cursor = db.cursor()
     cursor.execute("SELECT value FROM radcheck WHERE username = %s AND attribute = 'SHA256-Password'", (coming_username,))
     result = cursor.fetchone()
 
-    if result is None: 
-        return {"control:Auth-Type": "Reject"}
+    if result is None:
+        print("ERROR: User not found in database!")
+        # Raise error (FreeRADIUS will see this and reject)
+        raise HTTPException(status_code=401, detail="User not found")
 
-    if result[0] == coming_password_hash:
-        return {"control:Auth-Type": "Accept"}
+    db_hash = result[0]
+
+    if db_hash == coming_password_hash:
+        print("RESULT: Match successful! Access granted.")
+        # Return empty dict (FreeRADIUS sees 200 OK and accepts)
+        return {} 
     else:
-        return {"control:Auth-Type": "Reject"}
+        print("RESULT: Hashes DO NOT MATCH! Access denied.")
+        # Raise error (FreeRADIUS will see this and reject)
+        raise HTTPException(status_code=401, detail="Incorrect password")
 
 @app.post("/authorize")
 def authorize_user(payload: dict = Body(...), db=Depends(get_db)):
@@ -97,8 +107,6 @@ def accounting_user(payload: dict = Body(...), db=Depends(get_db), redis_client=
     acct_username = payload.get("User-Name", {}).get("value", [""])[0]
     status_type = payload.get("Acct-Status-Type", {}).get("value", [""])[0]
     session_id = payload.get("Acct-Session-Id", {}).get("value", [""])[0]
-    
-    # Harika Haber: Artık sahte IP yerine Switch'in GERÇEK IP'sini FreeRADIUS'tan çekiyoruz!
     nas_ip = payload.get("NAS-IP-Address", {}).get("value", ["127.0.0.1"])[0] 
 
     cursor = db.cursor()
