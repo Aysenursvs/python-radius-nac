@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Body
 from pydantic import BaseModel
 import os
 import psycopg2
@@ -52,27 +52,29 @@ def read_root():
     return {"mesaj": "NAC System API is working!"}
 
 @app.post("/auth")
-def authenticate_user(auth_request: AuthRequest, db=Depends(get_db)):
-    coming_username = auth_request.username
-    coming_password_hash = hashlib.sha256(auth_request.password.encode()).hexdigest()
+def authenticate_user(payload: dict = Body(...), db=Depends(get_db)):
+    # FreeRADIUS'un karmaşık JSON yapısından verileri cımbızla çekiyoruz
+    # payload.get("User-Name") deriz, yoksa boş döner. Sonra içindeki "value" listesinin 0. elemanını alırız.
+    coming_username = payload.get("User-Name", {}).get("value", [""])[0]
+    raw_password = payload.get("User-Password", {}).get("value", [""])[0]
+
+    coming_password_hash = hashlib.sha256(raw_password.encode()).hexdigest()
 
     cursor = db.cursor()
     cursor.execute("SELECT value FROM radcheck WHERE username = %s AND attribute = 'SHA256-Password'", (coming_username,))
-    result = cursor.fetchone() #Retrieve first matched line
+    result = cursor.fetchone()
 
     if result is None: 
         return {"control:Auth-Type": "Reject"}
-
 
     if result[0] == coming_password_hash:
         return {"control:Auth-Type": "Accept"}
     else:
         return {"control:Auth-Type": "Reject"}
-    
 
 @app.post("/authorize")
-def authorize_user(authorize_request: AuthorizeRequest, db=Depends(get_db)):
-    username= authorize_request.username
+def authorize_user(payload: dict = Body(...), db=Depends(get_db)):
+    username = payload.get("User-Name", {}).get("value", [""])[0]
 
     cursor = db.cursor()
     cursor.execute("SELECT groupname FROM radusergroup WHERE username = %s ", (username,))
@@ -82,34 +84,34 @@ def authorize_user(authorize_request: AuthorizeRequest, db=Depends(get_db)):
         return {}
 
     groupname = result[0]
+    cursor.execute("SELECT attribute, value FROM radgroupreply WHERE groupname = %s", (groupname,))
+    group_attributes_results_list = cursor.fetchall()
 
-    if groupname is None:
-        return {}
-    else:
-        cursor.execute("SELECT attribute, value FROM radgroupreply WHERE groupname = %s", (groupname,))
-        group_attributes_results_list = cursor.fetchall()
-
-    results_dict = dict(group_attributes_results_list)
-
-    return results_dict
-
+    return dict(group_attributes_results_list)
 
 @app.post("/accounting")
-def accounting_user(accounting_request: AccountingRequest, db=Depends(get_db), redis_client=Depends(get_redis)):
-    acct_username = accounting_request.username
-    status_type = accounting_request.status_type
-    session_id = accounting_request.session_id
+def accounting_user(payload: dict = Body(...), db=Depends(get_db), redis_client=Depends(get_redis)):
+    acct_username = payload.get("User-Name", {}).get("value", [""])[0]
+    status_type = payload.get("Acct-Status-Type", {}).get("value", [""])[0]
+    session_id = payload.get("Acct-Session-Id", {}).get("value", [""])[0]
+    
+    # Harika Haber: Artık sahte IP yerine Switch'in GERÇEK IP'sini FreeRADIUS'tan çekiyoruz!
+    nas_ip = payload.get("NAS-IP-Address", {}).get("value", ["127.0.0.1"])[0] 
 
     cursor = db.cursor()
-    nas_ip = "127.0.0.1"
 
     if status_type == "Start":
-        cursor.execute("INSERT INTO radacct (username, acctsessionid, acctstarttime, nasipaddress) VALUES (%s, %s, NOW(), %s)", (acct_username, session_id, nas_ip))
+        cursor.execute(
+            "INSERT INTO radacct (username, acctsessionid, acctstarttime, nasipaddress) VALUES (%s, %s, NOW(), %s)", 
+            (acct_username, session_id, nas_ip)
+        )
         redis_client.set(f"session:{session_id}", acct_username)
     elif status_type == "Stop":
-        cursor.execute("UPDATE radacct SET acctstoptime=NOW() WHERE acctsessionid=%s", (session_id,))
+        cursor.execute(
+            "UPDATE radacct SET acctstoptime=NOW() WHERE acctsessionid=%s", 
+            (session_id,)
+        )
         redis_client.delete(f"session:{session_id}")
-    
-    db.commit()
 
+    db.commit()
     return {"status": "success"}
