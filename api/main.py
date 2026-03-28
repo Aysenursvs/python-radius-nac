@@ -87,7 +87,10 @@ def authorize_user(payload: dict = Body(...), db=Depends(get_db)):
     cursor.execute("SELECT attribute, value FROM radgroupreply WHERE groupname = %s", (groupname,))
     group_attributes_results_list = cursor.fetchall()
 
-    return dict(group_attributes_results_list)
+    result_dict = dict(group_attributes_results_list)
+    result_dict["control:Auth-Type"] = "rest"
+
+    return result_dict
 
 @app.post("/accounting")
 def accounting_user(payload: dict = Body(...), db=Depends(get_db), redis_client=Depends(get_redis)):
