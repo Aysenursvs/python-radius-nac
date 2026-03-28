@@ -353,7 +353,7 @@ authorize {
 	chap
 
 	rest
-	
+
 	#
 	#  If the users are logging in with an MS-CHAP-Challenge
 	#  attribute for authentication, the mschap module will find
@@ -699,6 +699,9 @@ preacct {
 #  Accounting.  Log the accounting data.
 #
 accounting {
+	
+	rest
+
 	#  Update accounting packet by adding the CUI attribute
 	#  recorded from the corresponding Access-Accept
 	#  use it only if your NAS boxes do not support CUI themselves
