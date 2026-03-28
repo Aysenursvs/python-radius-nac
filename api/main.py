@@ -34,7 +34,12 @@ def read_root():
 
 @app.post("/auth")
 def authenticate_user(auth_request: AuthRequest, db=Depends(get_db)):
-    
+    coming_username = auth_request.username
+    coming_password = hashlib.sha256(auth_request.password.encode()).hexdigest()
+
+    cursor = db.cursor()
+    cursor.execute("SELECT value FROM radcheck WHERE username = %s AND attribute = 'SHA256-Password'", (coming_username,))
+    result = cursor.fetchone() #Retrieve first matched line
     return {"status": "success", "message": "Auth rotasi calisiyor"}
 
 @app.post("/authorize")
