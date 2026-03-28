@@ -41,6 +41,10 @@ def authenticate_user(auth_request: AuthRequest, db=Depends(get_db)):
     cursor.execute("SELECT value FROM radcheck WHERE username = %s AND attribute = 'SHA256-Password'", (coming_username,))
     result = cursor.fetchone() #Retrieve first matched line
 
+    if result is None: 
+        return {"control:Auth-Type": "Reject"}
+
+
     if result[0] == coming_password_hash:
         return {"control:Auth-Type": "Accept"}
     else:
