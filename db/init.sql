@@ -1,4 +1,4 @@
--- 1. Authentication Table (Username and Passwords)
+
 CREATE TABLE radcheck (
     id serial PRIMARY KEY,
     username VARCHAR(64) NOT NULL DEFAULT '',
@@ -69,34 +69,35 @@ CREATE INDEX radacct_start_time_idx ON radacct(acctstarttime);
 
 -- 1. USERS AND HASHED PASSWORDS (radcheck)
 -- Note: '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92' is the SHA-256 hash of password '123456'.
+-- Default Users for Campus Scenario:
 INSERT INTO radcheck (username, attribute, op, value) VALUES 
-('iyte_admin', 'SHA256-Password', ':=', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92'),
-('soc_analyst', 'SHA256-Password', ':=', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92'),
-('guest_device', 'SHA256-Password', ':=', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92');
+('admin_ahmet', 'SHA256-Password', ':=', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92'),
+('zeynep_hoca', 'SHA256-Password', ':=', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92'),
+('ali_ogrenci', 'SHA256-Password', ':=', '8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92');
 
 -- 2. ASSIGN USERS TO GROUPS (radusergroup)
 INSERT INTO radusergroup (username, groupname, priority) VALUES 
-('iyte_admin', 'Management', 1),
-('soc_analyst', 'BlueTeam', 1),
-('guest_device', 'Guest', 1);
+('admin_ahmet', 'IT_Admin', 1),
+('zeynep_hoca', 'Academics', 1),
+('ali_ogrenci', 'Students', 1);
 
 -- 3. VLAN ASSIGNMENTS TO GROUPS (radgroupreply)
--- In FreeRADIUS, assigning VLANs typically requires 3 standard parameters: Type, Medium-Type, and Group-Id (VLAN ID)
+-- Three standard parameters (Type, Medium-Type, and Group-Id) are required for VLAN assignment in FreeRADIUS.
 
--- Management Group -> VLAN 10
+-- IT_Admin Group -> VLAN 10 (Unlimited Access)
 INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES 
-('Management', 'Tunnel-Type', '=', '13'),
-('Management', 'Tunnel-Medium-Type', '=', '6'),
-('Management', 'Tunnel-Private-Group-Id', '=', '10');
+('IT_Admin', 'Tunnel-Type', '=', '13'),
+('IT_Admin', 'Tunnel-Medium-Type', '=', '6'),
+('IT_Admin', 'Tunnel-Private-Group-Id', '=', '10');
 
--- Blue Team Group -> VLAN 20
+-- Academics Group -> VLAN 20 (Priority Campus Network)
 INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES 
-('BlueTeam', 'Tunnel-Type', '=', '13'),
-('BlueTeam', 'Tunnel-Medium-Type', '=', '6'),
-('BlueTeam', 'Tunnel-Private-Group-Id', '=', '20');
+('Academics', 'Tunnel-Type', '=', '13'),
+('Academics', 'Tunnel-Medium-Type', '=', '6'),
+('Academics', 'Tunnel-Private-Group-Id', '=', '20');
 
--- Guest Group -> VLAN 30
+-- Students Group -> VLAN 30 (Restricted Internet Access)
 INSERT INTO radgroupreply (groupname, attribute, op, value) VALUES 
-('Guest', 'Tunnel-Type', '=', '13'),
-('Guest', 'Tunnel-Medium-Type', '=', '6'),
-('Guest', 'Tunnel-Private-Group-Id', '=', '30');
+('Students', 'Tunnel-Type', '=', '13'),
+('Students', 'Tunnel-Medium-Type', '=', '6'),
+('Students', 'Tunnel-Private-Group-Id', '=', '30');
