@@ -1,0 +1,41 @@
+@startuml architecture
+skinparam componentStyle rectangle
+skinparam DefaultFontName Arial
+skinparam DefaultFontSize 14
+skinparam backgroundColor white
+skinparam padding 5
+
+title NAC Projesi - Güvenlik ve Kimlik Doğrulama Mimarisi
+
+actor "Kullanıcı / Cihaz\n(Supplicant)" as User
+node "Ağ Cihazı (Switch/AP)\n(NAS)" as Switch #LightGray
+
+package "Docker Ortamı (NAC Core Engine)" {
+    component "FreeRADIUS Sunucusu\n(Port: 1812, 1813)" as Radius #LightCyan
+    component "FastAPI (Python)\n(Policy & Kural Motoru)" as API #LightGreen
+    
+    database "PostgreSQL\n(Kalıcı Arşiv: radcheck, radacct)" as Postgres #LightBlue
+    database "Redis\n(Anlık Oturumlar & Brute-Force Kalkanı)" as Redis #LightPink
+    
+    component "Streamlit UI\n(SOC Yönetim Paneli - Port: 8501)" as UI #Orange
+}
+
+User --> Switch : Ağ Bağlantı İsteği (802.1X / MAC)
+Switch --> Radius : RADIUS Paketleri (Access-Request, Start/Stop)
+Radius <--> API : REST (JSON) İstekleri (/auth, /authorize, /accounting)
+API <--> Postgres : SQL Sorguları (Şifre Hash Kontrolü, VLAN, Log Kaydı)
+API <--> Redis : Key-Value (Online Durum, Rate Limit Sayacı)
+UI --> API : HTTP GET/POST (Anlık İzleme ve Yönetim)
+
+note right of Radius
+  FreeRADIUS kendi içinde şifre
+  doğrulamaz, tüm kararları
+  FastAPI'ye (Müdüre) sorar.
+end note
+
+note bottom of Postgres
+  Kullanıcıların RBAC grupları
+  ve VLAN ID'leri burada saklanır.
+end note
+
+@enduml
