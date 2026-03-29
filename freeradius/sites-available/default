@@ -354,6 +354,10 @@ authorize {
 
 	rest
 
+	update control {
+        Auth-Type := rest
+    }
+
 	#
 	#  If the users are logging in with an MS-CHAP-Challenge
 	#  attribute for authentication, the mschap module will find
