@@ -245,3 +245,16 @@ def accounting(payload: dict = Body(...), db=Depends(get_db), redis_client=Depen
         db.rollback() # Hata olursa veritabanını korumak için işlemi geri al
         print(f"Log İşleme Hatası: {e}")
         return {"message": "Log islenemedi", "REST-HTTP-Status-Code": "500"}
+    
+@app.get("/sessions/active")
+def get_active_sessions(redis_client=Depends(get_redis)):
+    # Redis'te "session:" ile başlayan tüm anahtarları bul
+    active_keys = redis_client.keys("session:*")
+    
+    sessions = []
+    for key in active_keys:
+        username = key.split(":")[1] # "session:ali" metninden "ali" kısmını ayır
+        nas_ip = redis_client.get(key)
+        sessions.append({"username": username, "nas_ip": nas_ip})
+        
+    return {"active_count": len(sessions), "sessions": sessions}
