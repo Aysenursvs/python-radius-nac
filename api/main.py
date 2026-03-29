@@ -115,9 +115,26 @@ def get_users(db=Depends(get_db), redis_client=Depends(get_redis)):
     return {"total_users": len(users), "users": users}
 
 @app.post("/auth")
-def authenticate_user(payload: dict = Body(...), db=Depends(get_db)):
+def authenticate_user(payload: dict = Body(...), db=Depends(get_db), redis_client=Depends(get_redis)):
     coming_username = payload.get("User-Name", {}).get("value", [""])[0]
     raw_password = payload.get("User-Password", {}).get("value", [""])[0]
+
+    print(f"\n--- YENİ GİRİŞ DENEMESİ ---")
+    print(f"Kullanıcı: {coming_username}")
+    
+    # --- RATE LIMITING (KORUMA KALKANI) BAŞLANGICI ---
+    rate_key = f"rate_limit:{coming_username}"
+    # Kullanıcının deneme sayısını 1 artır (Yoksa 1 yapar)
+    current_attempts = redis_client.incr(rate_key)
+    
+    # Eğer ilk denemesiyse, sayacın ömrünü 60 saniye yap (1 dakikalık pencere)
+    if current_attempts == 1:
+        redis_client.expire(rate_key, 60)
+        
+    if current_attempts > 3:
+        print(f"GÜVENLİK UYARISI: {coming_username} için Rate Limit aşıldı! (Brute-Force girişimi)")
+        raise HTTPException(status_code=429, detail="Çok fazla giriş denemesi. Lütfen 1 dakika bekleyin.")
+    # --- RATE LIMITING BİTİŞİ ---
 
     coming_password_hash = hashlib.sha256(raw_password.encode()).hexdigest()
 
