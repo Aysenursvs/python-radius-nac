@@ -23,6 +23,16 @@ Traditional RADIUS deployments embed decision logic directly in FreeRADIUS polic
 - ✅ Streamlit SOC dashboard for operations and monitoring
 - ✅ Docker Compose orchestration with health checks
 
+### 🎓 Campus Network Use-Case
+While the backend API is completely generic and can support any group/VLAN configuration, the Streamlit SOC Dashboard is intentionally pre-configured for a typical University Campus scenario to provide a concrete demonstration. 
+
+The UI includes predefined RBAC drop-downs for:
+* **IT_Admin:** Mapped to VLAN 10 (Full Access)
+* **Academics:** Mapped to VLAN 20 (Priority Network)
+* **Students:** Mapped to VLAN 30 (Restricted Internet)
+
+*Note: In a production environment, these UI parameters can be dynamically fetched from the PostgreSQL `radgroupreply` table via a dedicated API endpoint.*
+
 ## Technology Stack
 
 - FreeRADIUS 3.2
