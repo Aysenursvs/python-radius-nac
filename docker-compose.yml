@@ -91,6 +91,8 @@ services:
   ui:
     container_name: nac_ui
     build: ./ui
+    env_file:           
+      - .env
     ports:
       - "8501:8501"
     networks:
