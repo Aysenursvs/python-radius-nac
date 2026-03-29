@@ -129,23 +129,37 @@ def authenticate_user(payload: dict = Body(...), db=Depends(get_db)):
 
 @app.post("/authorize")
 def authorize_user(payload: dict = Body(...), db=Depends(get_db)):
-    username = payload.get("User-Name", {}).get("value", [""])[0]
+    coming_username = payload.get("User-Name", {}).get("value", [""])[0]
 
     cursor = db.cursor()
-    cursor.execute("SELECT groupname FROM radusergroup WHERE username = %s ", (username,))
-    result = cursor.fetchone()
+    
+    # 1. Önce adamın grubunu bul
+    cursor.execute("SELECT groupname FROM radusergroup WHERE username = %s", (coming_username,))
+    group_result = cursor.fetchone()
+    
+    if not group_result:
+        return {} # Grubu yoksa standart ağa atılır
 
-    if result is None:
-        return {}
+    user_group = group_result[0]
+    
+    # 2. O grubun VLAN kurallarını (radgroupreply) çek
+    cursor.execute("SELECT attribute, value FROM radgroupreply WHERE groupname = %s", (user_group,))
+    group_rules = cursor.fetchall()
 
-    groupname = result[0]
-    cursor.execute("SELECT attribute, value FROM radgroupreply WHERE groupname = %s", (groupname,))
-    group_attributes_results_list = cursor.fetchall()
+    # 3. FreeRADIUS'un anlayacağı formata (JSON) çevir
+    response_data = {}
+    for rule in group_rules:
+        attribute_name = rule[0]
+        attribute_value = rule[1]
+        response_data[attribute_name] = attribute_value
 
-    result_dict = dict(group_attributes_results_list)
-    result_dict["control:Auth-Type"] = "rest"
+    response_data["control:Auth-Type"] = "rest"
 
-    return result_dict
+    print(f"\n--- YETKİLENDİRME ---")
+    print(f"Kullanıcı: {coming_username} | Grup: {user_group}")
+    print(f"Atanan Kurallar: {response_data}")
+
+    return response_data
 
 @app.post("/accounting")
 def accounting_user(payload: dict = Body(...), db=Depends(get_db), redis_client=Depends(get_redis)):
