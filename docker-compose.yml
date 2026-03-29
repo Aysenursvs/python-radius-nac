@@ -82,12 +82,13 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      # curl yerine Python'un kendi kütüphanesiyle API'yi tıklatıyoruz
+      # Simple health check that tries to access the root endpoint of the API. If it fails, it means the API is not up yet.
       test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/\")' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
 
+# 5. Streamlit UI (SOC Dashboard)
   ui:
     container_name: nac_ui
     build: ./ui
@@ -101,7 +102,6 @@ services:
       api:
         condition: service_healthy
     
-
 # Bottom Section: Network and Volume Definitions
 networks:
   nac_network: # Private network connecting all services
