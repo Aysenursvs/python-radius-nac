@@ -19,10 +19,12 @@ services:
       postgres:
         condition: service_healthy
       api:
-        condition: service_started
-      
-      
-    
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "ps -ef | grep radiusd | grep -v grep || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
     command: radiusd -X # Start FreeRADIUS in debug mode for better logging
 
   # 2. PostgreSQL Database
@@ -79,6 +81,11 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
     
 
 # Bottom Section: Network and Volume Definitions
