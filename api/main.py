@@ -19,6 +19,11 @@ class AccountingRequest(BaseModel):
     session_id: str
     status_type: str
 
+class UserCreate(BaseModel):
+    username: str
+    password: str
+    groupname: str  # IT_Admin, Academics veya Students
+
 
 
 app = FastAPI()
@@ -50,6 +55,46 @@ def get_redis():
 @app.get("/")
 def read_root():
     return {"message": "NAC System API is working!"}
+
+@app.post("/users")
+def create_user(user: UserCreate, db=Depends(get_db)):
+    # 1. Şifreyi anında hash'liyoruz (Güvenlik!)
+    password_hash = hashlib.sha256(user.password.encode()).hexdigest()
+    cursor = db.cursor()
+    
+    try:
+        # 2. Şifreyi radcheck tablosuna yaz
+        cursor.execute(
+            "INSERT INTO radcheck (username, attribute, op, value) VALUES (%s, 'SHA256-Password', ':=', %s)",
+            (user.username, password_hash)
+        )
+        
+        # 3. Kullanıcının grubunu radusergroup tablosuna yaz
+        cursor.execute(
+            "INSERT INTO radusergroup (username, groupname, priority) VALUES (%s, %s, 1)",
+            (user.username, user.groupname)
+        )
+        
+        db.commit() # Değişiklikleri onayla
+        return {"message": f"Kayıt Başarılı: {user.username}, {user.groupname} grubuna eklendi."}
+        
+    except Exception as e:
+        db.rollback() # Hata çıkarsa işlemi geri al (Veritabanı çökmesin)
+        raise HTTPException(status_code=400, detail=f"Kullanıcı eklenemedi (Belki zaten vardır?): {str(e)}")
+    
+@app.get("/users")
+def get_users(db=Depends(get_db)):
+    cursor = db.cursor()
+    # SQL JOIN ile hem kullanıcı adını hem de grubunu tek seferde çekiyoruz
+    cursor.execute('''
+        SELECT c.username, g.groupname 
+        FROM radcheck c 
+        LEFT JOIN radusergroup g ON c.username = g.username 
+        WHERE c.attribute = 'SHA256-Password'
+    ''')
+    
+    users = [{"username": row[0], "groupname": row[1]} for row in cursor.fetchall()]
+    return {"total_users": len(users), "users": users}
 
 @app.post("/auth")
 def authenticate_user(payload: dict = Body(...), db=Depends(get_db)):
