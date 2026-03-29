@@ -87,6 +87,17 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
+
+  ui:
+    container_name: nac_ui
+    build: ./ui
+    ports:
+      - "8501:8501"
+    networks:
+      - nac_network
+    depends_on:
+      api:
+        condition: service_healthy
     
 
 # Bottom Section: Network and Volume Definitions
