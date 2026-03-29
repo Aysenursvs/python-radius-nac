@@ -83,9 +83,9 @@ def create_user(user: UserCreate, db=Depends(get_db)):
         raise HTTPException(status_code=400, detail=f"Kullanıcı eklenemedi (Belki zaten vardır?): {str(e)}")
     
 @app.get("/users")
-def get_users(db=Depends(get_db)):
+def get_users(db=Depends(get_db), redis_client=Depends(get_redis)):
     cursor = db.cursor()
-    # SQL JOIN ile hem kullanıcı adını hem de grubunu tek seferde çekiyoruz
+    # 1. POSTGRES: Kayıtlı kullanıcıları ve gruplarını çek
     cursor.execute('''
         SELECT c.username, g.groupname 
         FROM radcheck c 
@@ -93,7 +93,25 @@ def get_users(db=Depends(get_db)):
         WHERE c.attribute = 'SHA256-Password'
     ''')
     
-    users = [{"username": row[0], "groupname": row[1]} for row in cursor.fetchall()]
+    users = []
+    
+    # 2. REDİS: Her bir kullanıcı için anlık durumu kontrol et
+    for row in cursor.fetchall():
+        username = row[0]
+        groupname = row[1]
+        
+        # Redis'te "session:kullanici_adi" diye bir anahtar var mı bakıyoruz
+        # Eğer varsa bize IP adresini (veya ONLINE yazısını) döner, yoksa None döner.
+        is_active = redis_client.get(f"session:{username}")
+        
+        status = "ONLINE" if is_active else "OFFLINE"
+        
+        users.append({
+            "username": username,
+            "groupname": groupname,
+            "status": status
+        })
+    
     return {"total_users": len(users), "users": users}
 
 @app.post("/auth")
@@ -161,27 +179,69 @@ def authorize_user(payload: dict = Body(...), db=Depends(get_db)):
 
     return response_data
 
+
 @app.post("/accounting")
-def accounting_user(payload: dict = Body(...), db=Depends(get_db), redis_client=Depends(get_redis)):
-    acct_username = payload.get("User-Name", {}).get("value", [""])[0]
+def accounting(payload: dict = Body(...), db=Depends(get_db), redis_client=Depends(get_redis)):
+    # Switch'ten gelen verileri ayıklıyoruz
+    username = payload.get("User-Name", {}).get("value", [""])[0]
     status_type = payload.get("Acct-Status-Type", {}).get("value", [""])[0]
     session_id = payload.get("Acct-Session-Id", {}).get("value", [""])[0]
-    nas_ip = payload.get("NAS-IP-Address", {}).get("value", ["127.0.0.1"])[0] 
+    nas_ip = payload.get("NAS-IP-Address", {}).get("value", [""])[0]
+    
+    # Oturum süresi ve Veri miktarları (Eğer paket Stop veya Interim ise gelir, yoksa 0 olur)
+    session_time = payload.get("Acct-Session-Time", {}).get("value", [0])[0]
+    input_octets = payload.get("Acct-Input-Octets", {}).get("value", [0])[0]
+    output_octets = payload.get("Acct-Output-Octets", {}).get("value", [0])[0]
+
+    print(f"\n--- YENİ LOG (ACCOUNTING) ---")
+    print(f"Kullanıcı: {username} | Durum: {status_type} | Süre: {session_time}sn")
+    print(f"Veri: İndirilen {input_octets} bytes / Yüklenen {output_octets} bytes")
 
     cursor = db.cursor()
 
-    if status_type == "Start":
-        cursor.execute(
-            "INSERT INTO radacct (username, acctsessionid, acctstarttime, nasipaddress) VALUES (%s, %s, NOW(), %s)", 
-            (acct_username, session_id, nas_ip)
-        )
-        redis_client.set(f"session:{session_id}", acct_username)
-    elif status_type == "Stop":
-        cursor.execute(
-            "UPDATE radacct SET acctstoptime=NOW() WHERE acctsessionid=%s", 
-            (session_id,)
-        )
-        redis_client.delete(f"session:{session_id}")
+    try:
+        if status_type == "Start":
+            # 1. REDİS: Kullanıcıyı anlık olarak "ONLINE" yap
+            redis_client.set(f"session:{username}", nas_ip, ex=86400) 
+            
+            # 2. POSTGRES: Veritabanına yeni oturum kaydı (Arşiv) aç
+            cursor.execute("""
+                INSERT INTO radacct (username, acctsessionid, nasipaddress, acctstarttime)
+                VALUES (%s, %s, %s, CURRENT_TIMESTAMP)
+            """, (username, session_id, nas_ip))
+            
+        elif status_type == "Interim-Update":
+            # 1. REDİS: Kullanıcının online kalma süresini tazele
+            redis_client.expire(f"session:{username}", 86400)
+            
+            # 2. POSTGRES: Adam hala içeride, kullandığı veri miktarını (Octets) güncelle
+            cursor.execute("""
+                UPDATE radacct 
+                SET acctupdatetime = CURRENT_TIMESTAMP,
+                    acctsessiontime = %s,
+                    acctinputoctets = %s,
+                    acctoutputoctets = %s
+                WHERE acctsessionid = %s AND username = %s
+            """, (session_time, input_octets, output_octets, session_id, username))
+            
+        elif status_type == "Stop":
+            # 1. REDİS: Kullanıcı ağdan çıktı, anlık listeden sil
+            redis_client.delete(f"session:{username}")
+            
+            # 2. POSTGRES: Oturumu tamamen kapat ve final verilerini yaz
+            cursor.execute("""
+                UPDATE radacct 
+                SET acctstoptime = CURRENT_TIMESTAMP,
+                    acctsessiontime = %s,
+                    acctinputoctets = %s,
+                    acctoutputoctets = %s
+                WHERE acctsessionid = %s AND username = %s
+            """, (session_time, input_octets, output_octets, session_id, username))
 
-    db.commit()
-    return {"status": "success"}
+        db.commit() # Veritabanı işlemlerini onayla ve kaydet
+        return {"message": "Log başarıyla işlendi", "REST-HTTP-Status-Code": "200"}
+
+    except Exception as e:
+        db.rollback() # Hata olursa veritabanını korumak için işlemi geri al
+        print(f"Log İşleme Hatası: {e}")
+        return {"message": "Log islenemedi", "REST-HTTP-Status-Code": "500"}
