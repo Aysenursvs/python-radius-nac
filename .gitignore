@@ -1,23 +1,20 @@
-# Python (FastAPI için)
+# Python bytecode and virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
 .venv/
 env/
 
-# Environment Variables (ÖDEV KRİTİK: Gizli şifreler buradadır)
+# Environment variables
 .env
 
-
-# Docker
-# Eğer veritabanı verilerini bilgisayarına mount edersen (volume), 
-# bu verilerin git'e gitmesini istemeyiz.
+# Database data
 pgdata/
 redisdata/
 
 # VS Code
 .vscode/
 
-# İşletim Sistemi
+#OS generated files
 .DS_Store
 Thumbs.db
