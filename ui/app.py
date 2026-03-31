@@ -2,35 +2,6 @@ import streamlit as st
 import requests
 import os
 
-"""
-NAC (Network Access Control) Management and Monitoring Dashboard
-A Streamlit-based web application that provides a comprehensive dashboard for managing
-and monitoring network access control systems. The application communicates with a backend
-API to manage users, sessions, authentication, and network accounting.
-Features:
-    - View registered users and their network status
-    - Add new users with RBAC (Role-Based Access Control) group assignments
-    - Monitor active sessions in real-time via Redis
-    - Test RADIUS authentication with rate-limiting simulation
-    - Simulate network connections and disconnections
-Environment Variables:
-    API_URL (str): The backend API URL. Defaults to "http://api:8000" if not set.
-Main Sections:
-    1. Sistemdeki Kullanıcılar (Registered Users):
-       Displays a table of all registered users and their network status.
-    2. Yeni Kullanıcı Ekle (Add New User):
-       Allows adding new users with automatic VLAN assignment based on group membership.
-       Supported groups: Students (VLAN 30), Academics (VLAN 20), IT_Admin (VLAN 10)
-    3. Aktif Oturumlar (Active Sessions):
-       Shows real-time active sessions currently connected to the network.
-       Data is retrieved from Redis cache.
-    4. Brute-Force Testi (Authentication Test):
-       Tests RADIUS authentication and rate-limiting mechanisms.
-       Simulates authentication attempts to validate security policies.
-    5. Ağ Simülasyonu (Network Simulation):
-       Simulates network switch events for user connection/disconnection.
-       Generates accounting records with simulated data usage metrics.
-"""
 
 API_URL = os.getenv("API_URL", "http://api:8000")
 
@@ -133,37 +104,49 @@ elif menu == "Ağ Simülasyonu (Start/Stop)":
     st.subheader("🔌 Ağ Bağlantısı Simülasyonu (Accounting Testi)")
     st.write("Bu panel, kampüsteki Switch cihazının API'ye gönderdiği paketleri taklit eder. Terminal kullanmadan kullanıcıları ağa sokup (ONLINE) çıkarabilirsiniz (OFFLINE).")
     
-    with st.form("accounting_form"):
-        acc_user = st.text_input("Ağa Bağlanacak Kullanıcı Adı")
-        action = st.radio("İşlem Seçimi", ["Start (Ağa Bağlan - ONLINE Yap)", "Stop (Ağdan Çık - OFFLINE Yap)"])
-        acc_submit = st.form_submit_button("Simülasyonu Başlat")
-        
-        if acc_submit:
-            # Set the Acct-Status-Type based on the selected action
-            status_type = "Start" if "Start" in action else "Stop"
+    # 1. Take the the list of existing users from the API to populate the selectbox
+    try:
+        user_res = requests.get(f"{API_URL}/users")
+        if user_res.status_code == 200:
+            user_list = [u["username"] for u in user_res.json().get("users", [])]
+        else:
+            user_list = []
+    except Exception:
+        user_list = []
+
+    # 2. If there are no users, show a warning message instead of the form
+    if not user_list:
+        st.warning("⚠️ Sistemde henüz kayıtlı kullanıcı yok. Lütfen önce 'Yeni Kullanıcı Ekle' menüsünden bir kullanıcı oluşturun.")
+    else:
+        # 3. Kullanıcılar varsa, text_input yerine selectbox (Açılır Menü) göster
+        with st.form("accounting_form"):
+            acc_user = st.selectbox("Ağa Bağlanacak Kullanıcı Adı", user_list)
+            action = st.radio("İşlem Seçimi", ["Start (Ağa Bağlan - ONLINE Yap)", "Stop (Ağdan Çık - OFFLINE Yap)"])
+            acc_submit = st.form_submit_button("Simülasyonu Başlat")
             
-            # Create the payload with required attributes.
-            payload = {
-                "User-Name": {"value": [acc_user]},
-                "Acct-Status-Type": {"value": [status_type]},
-                "Acct-Session-Id": {"value": ["SESSION-UI-999"]},
-                "NAS-IP-Address": {"value": ["10.0.1.50"]}
-            }
-            
-            # If it's a Stop event, add additional attributes to simulate session duration and data usage
-            if status_type == "Stop":
-                payload["Acct-Session-Time"] = {"value": [1800]} # 30 dakika içeride kalmış gibi
-                payload["Acct-Input-Octets"] = {"value": [2500000]} # 2.5 MB indirmiş
-                payload["Acct-Output-Octets"] = {"value": [800000]}  # 800 KB yüklemiş
-            
-            try:
-                res = requests.post(f"{API_URL}/accounting", json=payload)
-                if res.status_code == 200:
-                    if status_type == "Start":
-                        st.success(f"🟢 Başarılı! Switch simülasyonu çalıştı. '{acc_user}' ağa bağlandı ve ONLINE olarak işaretlendi.")
+            if acc_submit:
+                status_type = "Start" if "Start" in action else "Stop"
+                
+                payload = {
+                    "User-Name": {"value": [acc_user]},
+                    "Acct-Status-Type": {"value": [status_type]},
+                    "Acct-Session-Id": {"value": ["SESSION-UI-999"]},
+                    "NAS-IP-Address": {"value": ["10.0.1.50"]}
+                }
+                
+                if status_type == "Stop":
+                    payload["Acct-Session-Time"] = {"value": [1800]} 
+                    payload["Acct-Input-Octets"] = {"value": [2500000]} 
+                    payload["Acct-Output-Octets"] = {"value": [800000]}  
+                
+                try:
+                    res = requests.post(f"{API_URL}/accounting", json=payload)
+                    if res.status_code == 200:
+                        if status_type == "Start":
+                            st.success(f"🟢 Başarılı! Switch simülasyonu çalıştı. '{acc_user}' ağa bağlandı ve ONLINE olarak işaretlendi.")
+                        else:
+                            st.warning(f"🔴 Başarılı! Switch simülasyonu çalıştı. '{acc_user}' ağdan çıkarıldı, harcadığı veriler loglandı.")
                     else:
-                        st.warning(f"🔴 Başarılı! Switch simülasyonu çalıştı. '{acc_user}' ağdan çıkarıldı, harcadığı veriler veritabanına loglandı.")
-                else:
-                    st.error(f"Hata oluştu. (Sistemde böyle bir kullanıcı olmayabilir veya API yanıt vermedi)")
-            except Exception as e:
-                st.error(f"API Bağlantı Hatası: {e}")
+                        st.error("Hata oluştu. API yanıt vermedi.")
+                except Exception as e:
+                    st.error(f"API Bağlantı Hatası: {e}")
